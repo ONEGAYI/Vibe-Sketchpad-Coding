@@ -176,6 +176,7 @@ function searchPayload(
         collapsed: false,
         hidden: false,
         git_ignore: null,
+        stop_scan: null,
       },
     ],
   };
@@ -195,6 +196,7 @@ function detailPayload(generation: number, path: string, desc: string): Record<s
     collapsed: false,
     hidden: false,
     git_ignore: { explicit: null, effective: false },
+    stop_scan: { explicit: null, effective: false },
     child_count: null,
   };
 }
@@ -210,6 +212,7 @@ function dirEntry(path: string, desc: string, childCount: number): ChildEntry {
     hidden: false,
     collapsed: false,
     git_ignore: null,
+    stop_scan: null,
     child_count: childCount,
   };
 }
@@ -223,6 +226,7 @@ function fileEntry(path: string, desc: string): ChildEntry {
     hidden: false,
     collapsed: false,
     git_ignore: null,
+    stop_scan: null,
     child_count: null,
   };
 }
@@ -235,6 +239,7 @@ function rootInfoPayload(generation: number, files: number): Record<string, unkn
     generation,
     root: "演示仓库",
     tags: {},
+    config: { check_mode: "git", ignore_source: "gitignore", desc_max_chars: 20 },
     counts: { dirs: 1, files, total: 1 + files },
     source: "test-tree.json",
   };
@@ -264,6 +269,24 @@ async function settleRefreshGen2() {
 }
 
 describe("浏览布局与控制层页面契约", () => {
+  it("刷新根概览后按新快照更新配置", async () => {
+    render(<App />);
+    await loadInitialGen1();
+    expect(screen.getByText("Git")).toBeDefined();
+    expect(screen.getByText(".gitignore")).toBeDefined();
+    expect(screen.getByText("20 字")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    const refresh = await waitForReq("POST", "/api/refresh");
+    refresh.resolve(jsonOk({ ...rootInfoPayload(2, 2), refreshed: true,
+      config: { check_mode: "fs", ignore_source: "native", desc_max_chars: 0 } }));
+    (await waitForReq("GET", "/api/children")).resolve(jsonOk({
+      generation: 2, path: "", children: [ROOT_DIRX, ROOT_KEEP],
+    }));
+    await screen.findByText(".treeignore");
+    expect(screen.getByText("不限")).toBeDefined();
+    expect(screen.queryByText(".gitignore")).toBeNull();
+  });
+
   it("刷新期间新搜索先返回旧世代，换代后保留结果并重查最新意图", async () => {
     render(<App />);
     await loadInitialGen1();
@@ -575,6 +598,7 @@ describe("世代号混用窗口：旧世代响应按 generation 丢弃", () => {
             collapsed: false,
             hidden: false,
             git_ignore: null,
+            stop_scan: null,
           },
         ],
       }),
@@ -610,6 +634,7 @@ describe("世代号混用窗口：旧世代响应按 generation 丢弃", () => {
         collapsed: false,
         hidden: false,
         git_ignore: { explicit: null, effective: false },
+        stop_scan: { explicit: null, effective: false },
         child_count: null,
       }),
     );
@@ -1039,7 +1064,7 @@ describe("第二轮审查回归（R1/R4/R7/R10/R11）", () => {
       diffReq.resolve(jsonOk({
         generation: 1, schema_version: 1, status: "ok", comparison_id: "pair",
         summary: { by_status: { added: 1, removed: 0, modified: 0 },
-                   by_scope: { entry: 1, root: 0, tag: 0, view: 0 } },
+                   by_scope: { entry: 1, root: 0, config: 0, tag: 0, view: 0 } },
         filters: { status: [], scope: [], under: null },
         total: 1, total_pages: 1, page: 1, page_size: 50,
         results: [{ scope: "entry", path: "new.md", status: "added", before: null,

@@ -10,14 +10,10 @@ gen_viewer_sample.py / bench_viewer.py）与受控发行静态资源 dist/viewer
 资源按 dist 实际内容动态清点，旧 hash 资源随升级清理不残留），首跑初始化
 空 tree.json（新紧凑规范格式）并渲染 AGENTS.md 标记块，随后自动 check 自检；
 目标已有技能时是升级模式：镜像同步——以 dist 为准覆盖，清理 dist 中不存在
-的旧版本残留与 __pycache__，仅 tree.json 与本机撤销历史（.history.json）
-永不动。tree.json 的升级判定与 check 同源（canonical_form，一次判定返回
-具体形态）：新旧两种规范排版（紧凑 / 两空格缩进）均为有效数据，部署不
-重写任何字节——旧排版留待下次正常写入时自动转换为新紧凑格式（GUI 资源
-随技能安装同样不提前转换，工单 #15 延迟转换语义），已是新规范（含 CRLF
-变体）无需提示；仅当结构不规范（如缺派生 kind 字段）才做规范化结构迁移
-（数据语义不变），且迁移经统一写入口直接输出新紧凑规范，保证数据无损且
-废弃文件升级到位。
+的旧版本残留与 __pycache__，镜像保护 tree.json、.history.json 与 .treeignore。
+升级 v1 时只迁移一次，给原有空目录补标 stop-scan，保留原扫描边界。
+v2 两种规范排版（紧凑 / 两空格缩进）及 CRLF 变体均不改写，只有非规范
+数据经统一写入口规范化；旧排版留待下次正常写入时转换。
 
 开发主线在主仓库（Vibe-Sketchpad-Coding）的 skills/deploy-file-tree-skill/dist/：
 直接改 dist、验证后逐仓库 deploy，并同步本机使用副本。前端发行快照由
@@ -66,8 +62,8 @@ class DeployError(Exception):
     """部署/提取失败。"""
 
 
-# 目标仓库的私有数据：文件树数据与本机撤销历史，升级时永不覆盖、永不清理
-PROTECTED = {"tree.json", ".history.json"}
+# 镜像不覆盖或清理项目私有数据；tree.json 的版本迁移单独处理。
+PROTECTED = {"tree.json", ".history.json", ".treeignore"}
 
 
 def load_tree_tool():
@@ -94,7 +90,7 @@ def dist_manifest(dist_root: Path) -> list[str]:
 def _mirror_sync(dist_root: Path, skill_dir: Path, log: list[str]) -> None:
     """dist → skill_dir 镜像同步：覆盖 dist 文件；清理 dist 中不存在的旧残留与缓存。
 
-    保护清单之外（tree.json / .history.json）一切以 dist 为准，废弃文件的升级能
+    保护清单之外（tree.json / .history.json / .treeignore）一切以 dist 为准，废弃文件的升级能
     真正到位——viewer 静态资源在清单内不被误删，旧 hash 资源不在清单内被清理。
     """
     manifest = dist_manifest(dist_root)
@@ -163,20 +159,21 @@ def deploy(
         )
         fresh = not tool.tree_json.exists()
         if fresh:
-            tool.write_data({"tags": {}, "tree": {}})
+            tool.write_data({"schema_version": 2, "tree": {}})
             log.append("初始化空 tree.json")
         else:
-            # 升级判定与 check 同源（canonical_form 一次判定）：新旧两种规范
-            # 排版均为有效数据，部署不重写任何字节——旧两空格排版留待下次
-            # 正常写入时自动转换为新紧凑格式；已是新规范（含 CRLF 变体）无需
-            # 提示；仅当结构不规范（缺派生 kind 等）才做规范化结构迁移，
-            # 且经统一写入口直接输出新紧凑规范
-            form = ft.canonical_form(tool.tree_json.read_text(encoding="utf-8"))
-            if form is None:
-                tool.write_data(tool.load())
-                log.append("规范化迁移 tree.json（补派生字段，数据不变）")
-            elif form == "legacy":
-                log.append("tree.json 保留原排版不改写（下次写入时自动转换为新格式）")
+            raw_data = tool.load()
+            if ft.schema_version(raw_data) == 1:
+                migrated, count = ft.migrate_v1_to_v2(raw_data)
+                tool.write_data(migrated)
+                log.append(f"规范化迁移 tree.json v1 → v2（空目录补标 stop-scan: true 共 {count} 条）")
+            else:
+                form = ft.canonical_form(tool.tree_json.read_text(encoding="utf-8"))
+                if form is None:
+                    tool.write_data(raw_data)
+                    log.append("规范化迁移 tree.json（补派生字段，数据不变）")
+                elif form == "legacy":
+                    log.append("tree.json 保留原排版不改写（下次写入时自动转换为新格式）")
         tool.render()
         log.append("已渲染 AGENTS.md 标记块")
         errors, _warnings = tool.check()

@@ -12,6 +12,7 @@ function entry(path: string, kind: "dir" | "file"): ChildEntry {
     hidden: false,
     collapsed: false,
     git_ignore: null,
+    stop_scan: null,
     child_count: kind === "dir" ? 0 : null,
   };
 }

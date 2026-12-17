@@ -84,7 +84,7 @@ class DeployTest(unittest.TestCase):
             self.assertEqual((skill / rel).read_bytes(), (DIST / rel).read_bytes())
         # 空数据为脚本规范形态（紧凑单行 JSON + 末尾 LF；空 tags 词表被规范化剔除）
         self.assertEqual(
-            (skill / "tree.json").read_text(encoding="utf-8"), '{"tree":{}}\n'
+            (skill / "tree.json").read_text(encoding="utf-8"), '{"schema_version":2,"tree":{}}\n'
         )
         # AGENTS.md 生成骨架并含两标记块
         agents = (target / "AGENTS.md").read_text(encoding="utf-8")
@@ -116,17 +116,51 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(tool.get("a.rs")["desc"], "甲")
         self.assertTrue(history_file.exists())
 
+    def test_v1_migration_once_and_native_rules_protected(self):
+        target = self.make_target()
+        run_deploy(target)
+        _, tool = self.make_side_tool(target)
+        rules = tool.tree_json.parent / ".treeignore"
+        rules.write_bytes(b"# local\r\n*.tmp\r\n")
+        for version in ({}, {"schema_version": 1}):
+            raw = {**version, "tree": {"src": {"desc": "源码", "children": {
+                "old": {"desc": "旧", "children": {}},
+                "watch": {"desc": "监控", "stop-scan": False, "children": {}},
+            }}}}
+            tool.tree_json.write_bytes(self.legacy_dumps(raw).encode())
+            log = "".join(run_deploy(target))
+            self.assertRegex(log, r"v1.*v2.*补标.*1")
+            self.assertEqual(tool.load()["schema_version"], 2)
+            self.assertNotIn("stop-scan", tool.get("src"))
+            self.assertIs(tool.get("src/old")["stop-scan"], True)
+            self.assertIs(tool.get("src/watch")["stop-scan"], False)
+            tool.add("src/new", desc="新", is_dir_entry=True)
+            before = tool.tree_json.read_bytes()
+            self.assertNotIn("补标", "".join(run_deploy(target)))
+            self.assertEqual(tool.tree_json.read_bytes(), before)
+            self.assertNotIn("stop-scan", tool.get("src/new"))
+            self.assertEqual(rules.read_bytes(), b"# local\r\n*.tmp\r\n")
+
+    def test_invalid_version_never_truncates_data(self):
+        target = self.make_target()
+        run_deploy(target)
+        _, tool = self.make_side_tool(target)
+        for bad in (True, 0, 3, "1"):
+            raw = json.dumps({"schema_version": bad, "tree": {}}).encode()
+            tool.tree_json.write_bytes(raw)
+            with self.assertRaises(deploy.DeployError):
+                run_deploy(target)
+            self.assertEqual(tool.tree_json.read_bytes(), raw)
+
     def test_deploy_migrates_legacy_tree_json(self):
         target = self.make_target()
         run_deploy(target)
         skill = target / ".agents/skills/file-tree"
         # 手放旧版形态数据（无 kind 派生字段）
-        (skill / "tree.json").write_text(
+        (skill / "tree.json").write_bytes((
             '{\n  "tags": {},\n  "tree": {\n    "a.rs": {\n      "desc": "甲",\n'
-            '      "detail": [\n        "甲文件"\n      ]\n    }\n  }\n}\n',
-            encoding="utf-8",
-            newline="\n",
-        )
+            '      "detail": [\n        "甲文件"\n      ]\n    }\n  }\n}\n'
+        ).encode("utf-8"))
         log = run_deploy(target)
         joined = "".join(log)
         self.assertIn("规范化迁移", joined)
@@ -158,7 +192,7 @@ class DeployTest(unittest.TestCase):
         history_file = tool.history_path
         # 独立旧编码规则覆盖排版：结构规范（含派生 kind、规范键序），仅缩进不同
         legacy_text = self.legacy_dumps(ft.normalize_data(tool.load()))
-        (skill / "tree.json").write_text(legacy_text, encoding="utf-8", newline="\n")
+        (skill / "tree.json").write_bytes(legacy_text.encode("utf-8"))
         before = (skill / "tree.json").read_bytes()
         hist_before = history_file.read_bytes()
 
@@ -185,7 +219,7 @@ class DeployTest(unittest.TestCase):
         ft, tool = self.make_side_tool(target)
         tool.add("a.rs", desc="甲", detail=["甲文件"])
         legacy_text = self.legacy_dumps(ft.normalize_data(tool.load()))
-        (skill / "tree.json").write_text(legacy_text, encoding="utf-8", newline="\n")
+        (skill / "tree.json").write_bytes(legacy_text.encode("utf-8"))
         run_deploy(target)  # 升级保留旧排版
         self.assertEqual(
             (skill / "tree.json").read_text(encoding="utf-8"), legacy_text
@@ -231,9 +265,7 @@ class DeployTest(unittest.TestCase):
         _ft, tool = self.make_side_tool(target)
         tool.add("a.rs", desc="甲", detail=["甲文件"])
         raw = (skill / "tree.json").read_text(encoding="utf-8")
-        (skill / "tree.json").write_text(
-            raw.replace("\n", "\r\n"), encoding="utf-8", newline=""
-        )
+        (skill / "tree.json").write_bytes(raw.replace("\n", "\r\n").encode("utf-8"))
         before = (skill / "tree.json").read_bytes()
 
         log = run_deploy(target)
@@ -289,9 +321,7 @@ class DeployTest(unittest.TestCase):
         data = {"tags": {}, "tree": {"a.rs": {
             "kind": "file", "desc": "甲", "detail": ["甲文件"], "rel": ["gone.rs"],
         }}}
-        (skill / "tree.json").write_text(
-            ft.dumps_canonical(ft.normalize_data(data)), encoding="utf-8", newline="\n"
-        )  # 规范形态 + 悬空 rel：迁移不碰语义，check 必报错
+        (skill / "tree.json").write_bytes(ft.dumps_canonical(ft.normalize_data(data)).encode("utf-8"))  # 规范形态 + 悬空 rel：迁移不碰语义，check 必报错
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = deploy.main(["deploy", str(target)])
@@ -353,7 +383,7 @@ class DeployTest(unittest.TestCase):
         ft, tool = self.make_side_tool(target)
         tool.add("a.rs", desc="甲", detail=["甲文件"])
         legacy_text = self.legacy_dumps(ft.normalize_data(tool.load()))
-        (skill / "tree.json").write_text(legacy_text, encoding="utf-8", newline="\n")
+        (skill / "tree.json").write_bytes(legacy_text.encode("utf-8"))
         before = (skill / "tree.json").read_bytes()
 
         run_deploy(target)
@@ -398,7 +428,7 @@ class DeployTest(unittest.TestCase):
         tool.add("src", desc="源码目录", is_dir_entry=True)
         doc = target / "docs" / "subtree.md"
         doc.parent.mkdir(parents=True)
-        doc.write_text("# 子树\n\n正文\n", encoding="utf-8", newline="\n")
+        doc.write_bytes("# 子树\n\n正文\n".encode("utf-8"))
         tool.view_add("ext", unders=["src"], doc="docs/subtree.md")
         before = (skill / "tree.json").read_bytes()
         self.assertIn("views", tool.load())  # 前置：确有视图配置
@@ -490,14 +520,12 @@ class AssembleViewerTest(unittest.TestCase):
         (build / "assets" / js_name).write_text("console.log(1);", encoding="utf-8")
         (build / "assets" / "style-DeF456.css").write_text("body{}", encoding="utf-8")
         # Vite public/ 约定产物（如 .gitattributes 行尾锁定）随构建进入 build 根
-        (build / ".gitattributes").write_text("* -text\n", encoding="utf-8", newline="\n")
-        (build / "index.html").write_text(
+        (build / ".gitattributes").write_bytes(b"* -text\n")
+        (build / "index.html").write_bytes((
             '<!doctype html><title>v</title>'
             f'<script type="module" src="./assets/{js_name}"></script>'
-            '<link rel="stylesheet" href="./assets/style-DeF456.css">',
-            encoding="utf-8",
-            newline="\n",
-        )
+            '<link rel="stylesheet" href="./assets/style-DeF456.css">'
+        ).encode("utf-8"))
         return build
 
     def test_assemble_mirrors_build_and_is_idempotent(self):
@@ -554,7 +582,7 @@ class AssembleViewerTest(unittest.TestCase):
             dest = root / "danger-zone"
             dest.mkdir()
             victim = dest / "重要文件.py"
-            victim.write_text("print('别删我')", encoding="utf-8", newline="\n")
+            victim.write_bytes("print('别删我')".encode("utf-8"))
             result = self.assemble(build, dest)
             self.assertEqual(result.returncode, 2)
             combined = result.stderr + result.stdout
@@ -600,11 +628,7 @@ class AssembleViewerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build = self.make_build(root)
-            (build / "index.html").write_text(
-                '<script src="https://cdn.example.com/lib.js"></script>',
-                encoding="utf-8",
-                newline="\n",
-            )
+            (build / "index.html").write_bytes(b'<script src="https://cdn.example.com/lib.js"></script>')
             result = self.assemble(build, root / "dist-viewer")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("外链", result.stderr + result.stdout)
@@ -670,9 +694,7 @@ class NoNodeLaunchTest(unittest.TestCase):
         self.target = Path(self._target_tmp.name).resolve()
         (self.target / "src").mkdir()
         self.snapshot = Path(self._outside_tmp.name).resolve() / "tree.json"
-        self.snapshot.write_text(
-            compact_dumps(viewer_sample_data()), encoding="utf-8", newline="\n"
-        )
+        self.snapshot.write_bytes(compact_dumps(viewer_sample_data()).encode("utf-8"))
 
     def request(self, port: int, method: str, path: str):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
@@ -747,7 +769,7 @@ class NoNodeLaunchTest(unittest.TestCase):
         # 替换 JSON 后刷新生效，无需重新构建/重启
         new_data = viewer_sample_data()
         new_data["tree"]["docs"] = {"kind": "dir", "desc": "文档目录", "children": {}}
-        self.snapshot.write_text(compact_dumps(new_data), encoding="utf-8", newline="\n")
+        self.snapshot.write_bytes(compact_dumps(new_data).encode("utf-8"))
         status, _ctype, data = self.request(port, "POST", "/api/refresh")
         self.assertEqual(status, 200, data[:200])
         payload = json.loads(data.decode("utf-8"))

@@ -41,7 +41,7 @@ deploy-file-tree-skill/
         └── assets/        # Vite 哈希产物（JS/CSS，相对引用、不依赖 CDN）
 ```
 
-dist 只含**公用内容**（固定清单十三件 + `viewer/` 静态资源动态清单），不含任何仓库数据——`tree.json`（文件树数据）、`.history.json`（本机撤销历史）、AGENTS.md（目标仓库的规则文档）都属于各仓库私有。
+dist 只含**公用内容**（固定清单十三件 + `viewer/` 静态资源动态清单），不含任何仓库数据——`tree.json`（文件树数据）、`.history.json`（本机撤销历史）、`.treeignore`（FS 独立规则）、AGENTS.md（目标仓库的规则文档）都属于各仓库私有。
 
 **开发主线在此**：file-tree 技能的迭代直接修改主仓库（Vibe-Sketchpad-Coding）`skills/deploy-file-tree-skill/dist/` 下的内容；脚本以自身位置相对定位 dist，主仓库副本与本机安装副本（`~/.agents/skills/deploy-file-tree-skill/`）均可运行 deploy。
 
@@ -89,16 +89,18 @@ python .agents/skills/file-tree/scripts/viewer.py <tree.json 路径> [--port N] 
 
 ## 部署语义（镜像同步）
 
-- **首次部署**：复制固定清单十三件（主入口、四份按需参考、元数据、核心脚本与查看器脚本）与 `dist/viewer/` 静态资源 → 初始化空 `tree.json`（新紧凑规范格式）→ 渲染 AGENTS.md 标记块（无文件则生成骨架）→ 自动 `check` 自检。
-- **升级部署**（目标已有技能）：以 dist 为准覆盖公用文件，**清理** dist 中已不存在的旧版本残留文件（含过期 hash 的 viewer 静态资源）与 `__pycache__`、回收空目录——废弃文件的升级能真正到位；viewer 现行资源在清单内不会被误删。注意：清理以 dist 清单为准，技能目录内**用户自放的额外文件也会在升级时被清理**（自留内容请放技能目录之外），数据与历史除外（见下条）。
-- **永不触碰数据与历史**：目标仓库的 `tree.json`（文件树数据）与 `.history.json`（本机撤销历史，或位于目标仓库 git 私有区）不被覆盖、不被清理。升级时对 `tree.json` 的有效性判定与 `check` 同源：新旧两种规范排版（紧凑 / 旧两空格缩进）均为有效数据，**不重写任何字节**（GUI 资源随技能安装同样不提前转换，#15 延迟转换语义），留待下次正常写入时自动转换为新紧凑格式；仅结构不规范（如缺 `kind` 派生字段）才做规范化结构迁移（数据语义不变，直接输出新紧凑格式）。撤销历史位置随目标环境自动判定（git 私有区优先，非 git 退化技能目录，仓库后初始化时自动收敛）。
+- **首次部署**：复制固定清单十三件（主入口、四份按需参考、元数据、核心脚本与查看器脚本）与 `dist/viewer/` 静态资源 → 初始化空 `tree.json`（紧凑的 `{"schema_version":2,"tree":{}}`）→ 渲染 AGENTS.md 标记块（无文件则生成骨架）→ 自动 `check` 自检。
+- **升级部署**（目标已有技能）：以 dist 为准覆盖公用文件，**清理** dist 中已不存在的旧版本残留文件（含过期 hash 的 viewer 静态资源）与 `__pycache__`、回收空目录——废弃文件的升级能真正到位；viewer 现行资源在清单内不会被误删。注意：清理以 dist 清单为准，技能目录内**用户自放的额外文件也会在升级时被清理**（自留内容请放技能目录之外），受保护文件除外（见下条）。
+- **镜像保护**：`tree.json`、`.history.json`、`.treeignore` 不参与覆盖或清理。Git 私有区的撤销历史也不会被部署器修改。
+- **v1 升级一次**：缺版本号或 `schema_version: 1` 的数据写为紧凑 v2。原先 `children: {}` 且未显式设置 `stop-scan` 的目录补标 `true`，日志报告数量。已有显式设置保留；再次部署不会给 v2 新空目录补标。
+- **v2 保留排版**：规范紧凑或两空格缩进（含 CRLF）原字节不动；后者等下一次正常写入再转紧凑。仅非规范结构或排版需要规范化迁移。
 - 部署后自检（check）失败则整体报错，不留半成品状态。
 
 ## 维护技能母体并发布新版（仅修改技能本体时）
 
-1. 在主仓库（Vibe-Sketchpad-Coding）`skills/deploy-file-tree-skill/dist/` 直接修改 file-tree 技能并验证（`dist/scripts/tree_tool_test.py` 全绿；自举用例在无数据环境自动跳过，部署后在目标仓库 `check --strict` 复核）；前端源码改动则执行 `frontend` 下 `npm run build` 重组装 `dist/viewer/` 发行快照；
+1. 在主仓库（Vibe-Sketchpad-Coding）`skills/deploy-file-tree-skill/dist/` 直接修改 file-tree 技能并验证（`dist/scripts/tree_tool_test.py` 全绿；发行快照在临时部署实例上做自举检查，部署后在目标仓库 `check --strict` 复核）；前端源码改动则执行 `frontend` 下 `npm run build` 重组装 `dist/viewer/` 发行快照；
 2. 提交主仓库——dist 即开发主线，不再经 update-dist 中转；
-3. 对每个已部署仓库执行 `deploy <目标仓库>`——数据不动，只同步代码、说明与发行资源；
+3. 对每个已部署仓库执行 `deploy <目标仓库>`——同步代码、说明与发行资源，检查升级日志中的版本迁移和补标数；
 4. 同步本机使用副本：复制主仓库的母体文件（SKILL.md、references/、scripts/）与 dist 公用内容（含 `viewer/`）到 `~/.agents/skills/deploy-file-tree-skill/`，保持调用入口与主线一致。
 
 > 旧主线（QuotaTray `.agents/skills/file-tree/`）自批量命令版本（PR #47 合并）起降级为普通部署点。update-dist 保留应急语义：从任意部署实例提取当前固定清单回收散落改动。
@@ -108,8 +110,9 @@ python .agents/skills/file-tree/scripts/viewer.py <tree.json 路径> [--port N] 
 新版 GUI 的侧栏拖拽限位、抽屉80%层级浏览、根概览与搜索返回规则见 [README](README.md#文件树阅读与层级浏览)。Windows / Python 3.13.9 / Edge 152 的离线发行、真实交互和大样本结果见 [验收报告](docs/gui-redesign-verification.md)；这组证据不代替旧 Linux 运行时兼容性验证。
 
 - 录入条目：`python .agents/skills/file-tree/scripts/tree_tool.py add <path> -d "一句话" --detail "完整描述"`
-- 录入目录（整目录粗粒度收录）：同命令加 `--dir`，批量清单条目写 `"dir": true`；磁盘目录未声明时脚本也会自动识别并提示
-- 全量校验：`... check --strict`（新仓库会提示 git 文件未收录，属正常，逐条 add 即可）
+- 目录用 `--dir`，默认继续检查漏录。只录目录本身时加 `--stop-scan`，批量清单写 `"dir": true, "stop-scan": true`；后代用 `--no-stop-scan` 恢复扫描
+- 普通目录执行 `... config set check_mode fs`。默认逐级读取 `.gitignore`，需要独立规则再执行 `... config set ignore_source native`，编辑技能目录的 `.treeignore`（相对项目根）。运行 `... config` 查看生效值
+- 全量校验：`... check --strict`。两种模式都核对已登记目录；FS 未收录目录只报目录本身。详见 [磁盘对照与扫描边界](dist/SKILL.md#磁盘对照与扫描边界)
 - 撤销误操作：`... undo` / `redo` / `history`
 - 浏览或比较快照（GUI，无需 Node）：`python .agents/skills/file-tree/scripts/viewer.py <旧tree.json> [--compare <新tree.json>]`；两份快照刷新会原子换代
 - Agent 分页比较：`python .agents/skills/file-tree/scripts/tree_tool.py diff <旧tree.json> <新tree.json> --page 1`，后续页传 `--expect-id`
