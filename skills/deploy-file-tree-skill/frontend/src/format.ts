@@ -1,4 +1,4 @@
-/** 展示层纯函数：git-ignore 三态文案与条目标志徽章。 */
+/** 展示层纯函数：继承标志的 三态文案与条目标志徽章。 */
 
 /** git-ignore 三态文案：键缺省=继承祖先；键在即显式设置（false 也落盘）。 */
 export function gitIgnoreLabel(explicit: boolean | null, effective: boolean): string {
@@ -6,6 +6,14 @@ export function gitIgnoreLabel(explicit: boolean | null, effective: boolean): st
     return `缺省（继承祖先，当前${effective ? "豁免" : "不豁免"}）`;
   }
   return explicit ? "显式豁免（true）" : "显式退出豁免（false）";
+}
+
+/** stop-scan 的显式 false 表示恢复扫描，与缺省继承分开展示。 */
+export function stopScanLabel(explicit: boolean | null, effective: boolean): string {
+  if (explicit === null) {
+    return `缺省（继承祖先，当前${effective ? "停步" : "继续扫描"}）`;
+  }
+  return explicit ? "显式停步（true）" : "显式恢复扫描（false）";
 }
 
 /** 条目标志徽章列表：仅列出为真的标志；collapsed 仅对目录有意义。 */

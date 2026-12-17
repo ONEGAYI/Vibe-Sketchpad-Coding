@@ -5,15 +5,17 @@
 ## CLI：逐页取得变化
 
 ```bash
-python .agents/skills/file-tree/scripts/tree_tool.py diff <旧tree.json> <新tree.json> [--page N] [--page-size N] [--status added|removed|modified]... [--scope entry|root|tag|view]... [--under 目录] [--expect-id ID]
+python .agents/skills/file-tree/scripts/tree_tool.py diff <旧tree.json> <新tree.json> [--page N] [--page-size N] [--status added|removed|modified]... [--scope entry|root|config|tag|view]... [--under 目录] [--expect-id ID]
 ```
 
-- 默认返回第 1 页，每页 50 条；`page_size` 只能是 1–200。结果顺序固定为根名、标签、视图、条目；各类别内按大小写不敏感、码点决胜的路径或键名排序。越界页返回空 `results`，`total` 和 `total_pages` 仍报告实际值。
+- 默认返回第 1 页，每页 50 条；`page_size` 只能是 1–200。结果顺序固定为根名、配置、标签、视图、条目；各类别内按大小写不敏感、码点决胜的路径或键名排序。越界页返回空 `results`，`total` 和 `total_pages` 仍报告实际值。
 - `status` 与 `scope` 可重复，重复值取并集；不同筛选条件取交集。`--under` 按路径段限定条目子树（锚点自身含入），提供时不包含顶层元数据变化。先筛选，再分页。
 - 输出为 JSON 对象：`schema_version`、`status`、`comparison_id`、`summary`、`filters`、`total`、`total_pages`、`page`、`page_size`、`results`。`summary.by_status` 和 `summary.by_scope` 统计**未筛选**的全部变化，`total` 是筛选后的条数。每条变化含 `scope`、`status`、`before`、`after`，条目使用 `path`，元数据使用 `key`。
 - 首次调用保存 `comparison_id` 与 `total_pages`。后续每页重传同一对文件路径、相同筛选条件与 `--expect-id <首次返回的 ID>`。命令每次重新读取两份文件，不依赖后台进程或本机缓存；文件字节、路径或筛选条件变化时返回退出码 2、`stale_comparison` JSON 错误，提示从第 1 页重新读取。
 
-比较的是规范化后的语义内容，JSON 缩进或换行差异不算变化。条目以路径为身份；移动表现为旧路径删除与新路径新增。每个已收录子项逐条计数，目录仅因子项变化时不另记一条目录修改。条目比较本地存储字段（`kind`、`desc`、`detail`、`rel`、`tags`、`collapsed`、`hidden`、`git-ignore`）；目录的 `children` 由子项变化表示。顶层 `root`、每个标签词表项及每个视图配置独立报告。
+比较的是规范化后的语义内容，JSON 缩进或换行差异不算变化。条目以路径为身份；移动表现为旧路径删除与新路径新增。每个已收录子项逐条计数，目录仅因子项变化时不另记一条目录修改。条目比较本地存储字段（`kind`、`desc`、`detail`、`rel`、`tags`、`collapsed`、`hidden`、`git-ignore`、`stop-scan`）；目录的 `children` 由子项变化表示。顶层 `root`、每个 `config` 覆盖键、每个标签词表项及每个视图配置独立报告。
+
+可直接比较 v1 和 v2：只读归一化消除版本号差异，不推断旧空目录的停步意图。部署实际补写的 `stop-scan` 属于条目变化。`--scope config` 按键报告非默认覆盖的新增、修改或移除；恢复默认表现为移除。分页对象的 `schema_version: 1` 是响应协议版本，与树文件版本独立。
 
 ## 查询命令也有分页
 

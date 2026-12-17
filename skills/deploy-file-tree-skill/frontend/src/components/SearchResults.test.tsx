@@ -102,6 +102,7 @@ function pageOfHits(n: number): SearchResponse {
       collapsed: false,
       hidden: false,
       git_ignore: null,
+      stop_scan: null,
     })),
   };
 }

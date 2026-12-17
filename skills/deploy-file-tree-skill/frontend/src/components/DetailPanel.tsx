@@ -1,6 +1,6 @@
 import type { EntryDetail, RelRef, RootInfo } from "../types";
 import { EntryIcon } from "./EntryIcon";
-import { gitIgnoreLabel } from "../format";
+import { gitIgnoreLabel, stopScanLabel } from "../format";
 
 interface DetailPanelProps {
   rootInfo: RootInfo | null;
@@ -35,6 +35,7 @@ function RelRefItem({ item, onNavigate }: { item: RelRef; onNavigate: (path: str
 /** 右栏：未选择时显示快照概览；选择后显示条目详情（路径/desc/detail/tags/双向关联/标志）。 */
 export function DetailPanel({ rootInfo, detail, selected, loading, onNavigate, condensed = false, onReadFull }: DetailPanelProps) {
   if (!selected) {
+    const config = rootInfo?.config;
     return (
       <section className="panel detail" aria-label="详情">
         <h2>{rootInfo ? rootInfo.root : "文件树查看器"}</h2>
@@ -43,6 +44,22 @@ export function DetailPanel({ rootInfo, detail, selected, loading, onNavigate, c
             {rootInfo.counts.total} 条目（{rootInfo.counts.dirs} 目录 / {rootInfo.counts.files}{" "}
             文件）· 只读快照
           </p>
+        )}
+        {config && (
+          <dl className="snapshot-config" aria-label="生效配置">
+            <div>
+              <dt>校验模式</dt>
+              <dd>{config.check_mode === "git" ? "Git" : "文件系统（fs）"}</dd>
+            </div>
+            <div>
+              <dt>忽略源</dt>
+              <dd>{config.ignore_source === "native" ? ".treeignore" : ".gitignore"}</dd>
+            </div>
+            <div>
+              <dt>简介上限</dt>
+              <dd>{config.desc_max_chars === 0 ? "不限" : `${config.desc_max_chars} 字`}</dd>
+            </div>
+          </dl>
         )}
         {rootInfo && Object.keys(rootInfo.tags).length > 0 && (
           <section className="detail-section">
@@ -157,6 +174,10 @@ export function DetailPanel({ rootInfo, detail, selected, loading, onNavigate, c
             <code>
               {gitIgnoreLabel(detail.git_ignore.explicit, detail.git_ignore.effective)}
             </code>
+          </li>
+          <li>
+            <span className="flag-name">stop-scan</span>
+            <code>{stopScanLabel(detail.stop_scan.explicit, detail.stop_scan.effective)}</code>
           </li>
         </ul>
       </details>

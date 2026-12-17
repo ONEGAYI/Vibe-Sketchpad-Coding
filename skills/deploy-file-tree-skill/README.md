@@ -6,9 +6,9 @@
 
 ## 用途
 
-- **deploy**：把 file-tree 技能装进目标仓库（默认 `.agents/skills/file-tree/`）。首次部署复制固定清单十三件与 `dist/viewer/` 静态资源、初始化空 `tree.json`（新紧凑规范格式）、渲染 AGENTS.md 标记块；已有技能时为升级模式——以 dist 为准镜像同步，清理旧残留文件（含过期 hash 静态资源）与 `__pycache__`
+- **deploy**：把 file-tree 技能装进目标仓库（默认 `.agents/skills/file-tree/`）。首次部署复制固定清单十三件与 `dist/viewer/` 静态资源、初始化空 `tree.json`（Schema v2 紧凑格式）、渲染 AGENTS.md 标记块；已有技能时为升级模式——以 dist 为准镜像同步，清理旧残留文件（含过期 hash 静态资源）与 `__pycache__`
 - **update-dist**：应急回收——从任意仓库的部署实例提取固定清单刷新 dist（散落改动未主线化时用，常规迭代不走此命令）
-- 数据与历史保护：目标仓库的 `tree.json` 与撤销历史永不覆盖、永不清理；`tree.json` 为规范旧排版（两空格缩进）时升级保留原字节不改写（GUI 资源随技能安装同样不提前转换），下次正常写入自动转换为新紧凑格式，仅结构不规范（如缺派生 `kind`）才做规范化迁移；部署后自检失败则整体报错，不留半成品
+- 镜像保护目标的 `tree.json`、`.history.json` 与 `.treeignore`。首次升级 v1 会为未显式设置停步的旧空目录补标 `stop-scan: true`，写为 v2 并报告数量；以后不再补标。v2 的规范紧凑和两空格排版均原样保留，后者等下次写入才转换
 - 查看器发行（G16/G18）：`frontend/` 下 `npm run build` 一键完成 vite 构建与 `dist/viewer/` 组装（幂等镜像、外链质量门、旧 hash 清理）；**目标机器运行 GUI 只需 Python 3.8+（启动门槛）与现代浏览器，无需 Node / npm install / vite build**
 - 跨环境路径（G20–G23）：旧机 SCP/SFTP 复制 JSON（无需 Python）→ 现代机 viewer.py 浏览；旧机运行核心工具需兼容 Python（CentOS 7 系统 3.6.8 实测拒绝运行，独立解释器候选与证据见 [跨环境验证记录](references/compatibility.md)）
 
@@ -26,12 +26,27 @@
 
 布局偏好只在本次页面会话中保存。浏览、展开和调宽不修改 `tree.json`，也不产生核心工具的撤销记录。2026-09-12 的真实浏览器、十万条目和离线部署证据见 [GUI 改造验收报告](docs/gui-redesign-verification.md)。
 
+## 在普通目录中检查文件树
+
+部署后，从目标目录运行：
+
+```bash
+python .agents/skills/file-tree/scripts/tree_tool.py config set check_mode fs
+python .agents/skills/file-tree/scripts/tree_tool.py check
+```
+
+FS 不调用 Git，默认逐层读取 `.gitignore`。要单独维护规则，用 `config set ignore_source native` 创建技能目录下的 `.treeignore`，模式相对项目根。用 `config set desc_max_chars 0` 关闭简介超长告警，`config unset desc_max_chars` 恢复默认 20 字。
+
+两种模式下空目录都继续检查漏录。只登记目录时用 `add assets --dir --stop-scan -d "素材"`，在子目录上用 `--no-stop-scan` 恢复检查；已登记项仍参与校验。详见[扫描边界](dist/SKILL.md#磁盘对照与扫描边界)。
+
 ## 用法
 
 脚本以自身位置相对定位 `dist/`（`Path(__file__).parents[1]`），入库后从本仓库运行同样有效；SKILL.md 中的 `~/.agents/skills/deploy-file-tree-skill/` 是本机安装位置写法，在本仓库对应 `skills/deploy-file-tree-skill/`。
 
 ```bash
 # 契约测试（沙箱目标仓库，不触真实仓库；含无 Node 启动全链用例）
+python skills/deploy-file-tree-skill/dist/scripts/tree_tool_test.py
+python skills/deploy-file-tree-skill/dist/scripts/viewer_test.py
 python skills/deploy-file-tree-skill/scripts/deploy_test.py
 
 # 部署 / 升级到某仓库

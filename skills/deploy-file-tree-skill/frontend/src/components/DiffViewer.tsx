@@ -15,7 +15,7 @@ const statusLabel: Record<DiffStatus, string> = {
   added: "新增", removed: "删除", modified: "修改",
 };
 const scopeLabel: Record<DiffScope, string> = {
-  entry: "条目", root: "根名", tag: "标签", view: "视图",
+  entry: "条目", root: "根名", config: "配置", tag: "标签", view: "视图",
 };
 
 function changeKey(change: DiffChange): string {
@@ -111,10 +111,9 @@ export function DiffViewer({ oldSource, newSource, generation, refreshing, onRef
               <select aria-label="变化类别" value={scope} onChange={(event) =>
                 changeFilter(status, event.target.value as DiffScope | "", under)}>
                 <option value="">全部</option>
-                <option value="entry">条目</option>
-                <option value="root">根名</option>
-                <option value="tag">标签</option>
-                <option value="view">视图</option>
+                {Object.entries(scopeLabel).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
               </select>
             </label>
             <label>路径子树

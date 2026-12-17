@@ -102,6 +102,7 @@ function dir(path: string): ChildEntry {
     hidden: false,
     collapsed: false,
     git_ignore: null,
+    stop_scan: null,
     child_count: 20,
   };
 }
@@ -115,6 +116,7 @@ function file(path: string): ChildEntry {
     hidden: false,
     collapsed: false,
     git_ignore: null,
+    stop_scan: null,
     child_count: null,
   };
 }
